@@ -304,14 +304,23 @@ t_network() {
 	"$N" -j 3 --level 19 --plain -b 16M --timeout 5s "${F[@]}" "${ST[@]}" "$H:$T/large" "$T/n2" >"$W/n2.log" 2>&1 &
 	p=$!
 	sleep 3
-	local before after
-	before=$(pgrep -f 'agent[.]sh _pack' | sort | tr '\n' ' ')
+	# Freeze the packers' children (zstd, tar, dd, sha...) so no packer can
+	# finish on its own while the connections drop: a packer that is gone
+	# afterwards was killed. The packer shells themselves still get signals.
+	local before gone="" q frozen=""
+	for _ in 1 2 3; do
+		for q in $(pgrep -f 'agent[.]sh _pack'); do frozen+=" $(descendants "$q" | tr '\n' ' ')"; done
+		kill -STOP $frozen 2>/dev/null
+		sleep 0.1
+	done
+	before=$(pgrep -f 'agent[.]sh _pack')
 	pkill -P "$SP"
 	sleep 0.5
-	after=$(pgrep -f 'agent[.]sh _pack' | sort | tr '\n' ' ')
+	for q in $before; do kill -0 "$q" 2>/dev/null || gone+=" $q"; done
+	kill -CONT $frozen 2>/dev/null
 	wait $p
 	check "pull survives killed connections" test $? -eq 0
-	check "remote packers survive a dropped connection" test -n "$before" -a "$before" = "$after"
+	check "remote packers survive a dropped connection" test -n "$before" -a -z "$gone"
 	check "pull after kills identical" same "$T/large" "$T/n2/large"
 
 	"$N" -j 4 --plain -b 16M --level 9 --timeout 4s --backoff 300ms "${F[@]}" "${ST[@]}" "$T/large" "$H:$T/n3" >"$W/n3.log" 2>&1 &
