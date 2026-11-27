@@ -34,7 +34,7 @@ env:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: docker
     container:
       image: golang:1.27
     steps:
@@ -68,7 +68,7 @@ jobs:
           git diff --exit-code go.mod go.sum
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: docker
     container:
       image: golang:1.27
     steps:
@@ -86,7 +86,7 @@ jobs:
         run: go test -race -count=1 ./...
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: docker
     container:
       image: golang:1.27
     env:
@@ -110,7 +110,7 @@ jobs:
           done
 
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: docker
     needs: [test]
     container:
       image: golang:1.27
