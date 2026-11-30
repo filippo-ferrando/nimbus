@@ -153,9 +153,7 @@ func (u *UI) print(s string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.live && u.rich {
-		u.clearLive()
-		fmt.Fprintln(u.out, s)
-		u.drawLive()
+		u.redraw(s)
 		return
 	}
 	fmt.Fprintln(u.out, s)
@@ -287,8 +285,7 @@ func (u *UI) tick() {
 	}
 	u.frame++
 	if u.rich {
-		u.clearLive()
-		u.drawLive()
+		u.redraw("")
 		return
 	}
 	if !u.quiet && now.Sub(u.lastPlain) >= 5*time.Second {
@@ -387,7 +384,27 @@ func truncLeft(s string, n int) string {
 	return "…" + string(r[len(r)-n+1:])
 }
 
-func (u *UI) drawLive() {
+// redraw repaints the live area in place with a single write: lines are
+// overwritten (\x1b[K clears each tail) instead of erased first, so the
+// terminal never shows a blank frame. above, if set, is printed before it.
+func (u *UI) redraw(above string) {
+	var b strings.Builder
+	b.WriteString("\x1b[?2026h") // begin synchronized update (ignored if unsupported)
+	if u.lines > 0 {
+		fmt.Fprintf(&b, "\x1b[%dF", u.lines)
+	}
+	if above != "" {
+		for _, l := range strings.Split(above, "\n") {
+			b.WriteString(l + "\x1b[K\n")
+		}
+	}
+	u.lines = 0
+	u.drawLive(&b)
+	b.WriteString("\x1b[J\x1b[?2026l")
+	io.WriteString(u.out, b.String())
+}
+
+func (u *UI) drawLive(out *strings.Builder) {
 	if u.stats == nil {
 		return
 	}
@@ -446,7 +463,7 @@ func (u *UI) drawLive() {
 		lines = append(lines, u.taskLine(t, w))
 	}
 	for _, l := range lines {
-		fmt.Fprintln(u.out, clamp(l, w-1, p.reset))
+		out.WriteString(clamp(l, w-1, p.reset) + "\x1b[K\n")
 	}
 	u.lines = len(lines)
 }
